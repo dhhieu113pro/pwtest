@@ -11,6 +11,7 @@ const { createDemoServer } = require('../examples/counter/server.js');
 
 const cli = path.join(__dirname, '..', 'bin', 'pwtest.js');
 const fixture = path.join(__dirname, '..', 'examples', 'counter');
+const expectStructured = process.env.PWTEST_EXPECT_STRUCTURED === '1';
 
 function call(cwd, args) {
   return new Promise((resolve, reject) => {
@@ -40,6 +41,11 @@ test('plan, apply, run and rerun local browser and API tests', async () => {
     const passed = await call(root, ['run', '--suite', 'smoke']);
     assert.equal(passed.code, 0);
     assert.deepEqual(passed.data.summary, { passed: 2, failed: 0 });
+    if (expectStructured) {
+      assert.equal(passed.data.results[0].steps.length, 7);
+      assert.ok(passed.data.results[0].steps.every(({ status }) => status === 'passed'));
+      assert.deepEqual(passed.data.results[0].artifacts, []);
+    }
 
     const flow = path.join(root, 'flows', 'counter.yaml');
     const original = await fs.readFile(flow, 'utf8');
@@ -49,9 +55,22 @@ test('plan, apply, run and rerun local browser and API tests', async () => {
     assert.match(failed.data.results[0].error, /Step 5.*failed/);
     const reportDir = path.join(root, '.pwtest', 'runs', failed.data.runId);
     const artifacts = failed.data.results[0].artifacts;
-    assert.equal(artifacts.length, 1);
-    assert.ok((await fs.stat(path.join(reportDir, artifacts[0]))).size > 0);
-    assert.match(await fs.readFile(path.join(reportDir, 'report.html'), 'utf8'), /Failure screenshot/);
+    const screenshot = artifacts.find((file) => file.endsWith('.png'));
+    assert.ok((await fs.stat(path.join(reportDir, screenshot))).size > 0);
+    const html = await fs.readFile(path.join(reportDir, 'report.html'), 'utf8');
+    assert.match(html, /Failure screenshot/);
+    if (expectStructured) {
+      const step = failed.data.results[0].steps.at(-1);
+      assert.equal(step.number, 5);
+      assert.equal(step.action, 'expectText');
+      assert.equal(step.status, 'failed');
+      assert.equal(step.assertion.expected, 'Count: 3');
+      assert.equal(step.assertion.actual, 'Count: 2');
+      const trace = artifacts.find((file) => file.endsWith('.zip'));
+      assert.equal((await fs.readFile(path.join(reportDir, trace))).subarray(0, 4).toString('hex'), '504b0304');
+      assert.match(html, /Playwright trace/);
+      assert.match(html, /<code>expectText<\/code> · failed/);
+    }
     assert.deepEqual((await call(root, ['report', failed.data.runId])).data, failed.data);
 
     await fs.writeFile(flow, original);
@@ -59,6 +78,15 @@ test('plan, apply, run and rerun local browser and API tests', async () => {
     assert.equal(rerun.code, 0);
     assert.deepEqual(rerun.data.selected, ['counter']);
     assert.equal((await call(root, ['history'])).data.length, 3);
+
+    if (expectStructured) {
+      await fs.writeFile(flow, original.replace('Count: 2', 'Count: 3'));
+      const noTrace = await call(root, ['run', 'counter', '--no-trace']);
+      assert.equal(noTrace.code, 1);
+      assert.equal(noTrace.data.results[0].steps.at(-1).status, 'failed');
+      assert.deepEqual(noTrace.data.results[0].artifacts.map((file) => path.extname(file)), ['.png']);
+      await fs.writeFile(flow, original);
+    }
 
     draft.tests[1].requests[0].expect.json.ready = false;
     await fs.writeFile(path.join(root, 'draft.json'), JSON.stringify(draft));

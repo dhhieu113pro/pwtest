@@ -5,25 +5,55 @@ const { isDeepStrictEqual } = require('node:util');
 const { readdir } = require('node:fs/promises');
 const path = require('node:path');
 
-function browserTest(test, baseUrl, root, dir) {
+function runPwterm(args, dir) {
   const command = process.env.PWTEST_PWTERM || 'pwterm';
-  const args = ['run', path.resolve(root, test.flow), '--var', 'baseUrl=' + baseUrl];
   return new Promise((resolve) => {
     execFile(command, args, {
       cwd: dir,
       timeout: 120_000,
       maxBuffer: 512 * 1024,
       env: { ...process.env, NO_COLOR: '1', PLAYWRIGHT_BROWSERS_PATH: '0', FLASHWRIGHT_SESSION: '0' },
-    }, async (error, stdout, stderr) => {
-      const screenshots = await readdir(path.join(dir, 'pwterm-failures')).catch(() => []);
-      resolve({
-        status: error ? 'failed' : 'passed',
-        output: stdout.trim(),
-        ...(error && { error: stderr.trim() || (error.code === 'ENOENT' ? 'pwterm executable was not found' : error.message) }),
-        artifacts: screenshots.filter((file) => file.endsWith('.png')).map((file) => path.join(test.id, 'pwterm-failures', file)),
-      });
-    });
+    }, (error, stdout, stderr) => resolve({ error, stdout: stdout.trim(), stderr: stderr.trim() }));
   });
+}
+
+function readFlowReport(stdout) {
+  try {
+    const report = JSON.parse(stdout);
+    if (report?.version === 1 && Array.isArray(report.steps)
+      && (report.status === 'passed' || report.status === 'failed')) return report;
+  } catch {
+    // Older pwterm releases return terminal output.
+  }
+  return null;
+}
+
+async function browserTest(test, baseUrl, root, dir, traceOnFailure) {
+  const args = ['run', path.resolve(root, test.flow), '--var', 'baseUrl=' + baseUrl, '--json'];
+  let result = await runPwterm(traceOnFailure ? [...args, '--trace-on-failure'] : args, dir);
+  // The older CLI rejects this flag before it launches the browser.
+  if (traceOnFailure && result.error?.code === 2 && !result.stdout
+    && /unknown option: --trace-on-failure$/.test(result.stderr)) {
+    result = await runPwterm(args, dir);
+  }
+
+  const { error, stdout, stderr } = result;
+  const report = readFlowReport(stdout);
+  const failed = Boolean(error) || report?.status === 'failed';
+  const evidenceDir = path.join(dir, 'pwterm-failures');
+  const evidence = await readdir(evidenceDir, { withFileTypes: true }).catch(() => []);
+  const reportedPaths = new Set(Object.values(report?.artifacts || {}));
+  const artifacts = evidence.filter((file) => file.isFile()
+    && (report ? reportedPaths.has(path.join(evidenceDir, file.name)) : file.name.endsWith('.png')))
+    .map((file) => path.join(test.id, 'pwterm-failures', file.name)).sort();
+  return {
+    status: failed ? 'failed' : 'passed',
+    ...(report ? { steps: report.steps } : { output: stdout }),
+    ...(failed && { error: report?.error || stderr || (error?.code === 'ENOENT'
+      ? 'pwterm executable was not found' : error?.message || 'pwterm reported a failure') }),
+    ...(report?.traceError && { traceError: report.traceError }),
+    artifacts,
+  };
 }
 
 function requestHeaders(values) {

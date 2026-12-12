@@ -21,7 +21,12 @@ pwtest run --suite smoke
 pwtest report
 ```
 
-The suite checks the mobile counter in Chromium and exercises the API's success and error responses. Each run writes `report.json`, `report.html`, and browser failure screenshots under `.pwtest/runs/<run-id>/`. Treat reports as local test artifacts.
+The suite checks the mobile counter in Chromium and exercises the API's success and error responses. Each run writes `report.json` and `report.html` under `.pwtest/runs/<run-id>/`.
+With a pwterm build that supports `run --json --trace-on-failure`, browser reports
+include executed steps, timings, and assertion details. Failed browser tests link
+to a screenshot and a Playwright trace ZIP. Open the ZIP in Playwright Trace
+Viewer, or use `--no-trace` to keep only the screenshot. Older pwterm builds still
+produce text results and failure screenshots.
 
 ## Use Codex to write a plan
 
