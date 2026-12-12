@@ -168,3 +168,67 @@ components:
   assert.deepEqual((await pwtest(root, 'plan', extended.data.draft)).data.changes.removed, []);
   assert.equal(await fs.readFile(file, 'utf8'), original);
 });
+
+test('parallel workers overlap independent cases and keep saved results in selection order', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'pwtest-parallel-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const queued = Promise.withResolvers();
+  const slowEntered = Promise.withResolvers();
+  let slowResponse;
+  let active = 0;
+  let peak = 0;
+  const server = http.createServer((req, res) => {
+    active++;
+    peak = Math.max(peak, active);
+    res.once('finish', () => active--);
+    if (req.url === '/slow') {
+      slowResponse = res;
+      slowEntered.resolve();
+      return;
+    }
+    if (req.url === '/fast') {
+      slowEntered.promise.then(() => res.writeHead(500).end('{}'));
+      return;
+    }
+    if (req.url === '/queued') queued.resolve();
+    res.writeHead(200).end('{}');
+  }).listen(0, '127.0.0.1');
+  t.after(() => new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); }));
+  await once(server, 'listening');
+
+  const ids = ['slow', 'fast', 'queued'];
+  await fs.writeFile(path.join(root, 'pwtest.json'), JSON.stringify({
+    version: 1,
+    environments: { local: { baseUrl: 'http://127.0.0.1:' + server.address().port } },
+    suites: { smoke: ids },
+    tests: ids.map((id) => ({ id, requests: [{ path: '/' + id, expect: { status: 200 } }] })),
+  }));
+
+  const run = pwtest(root, 'run', '--suite', 'smoke', '--jobs', '2');
+  try {
+    await Promise.race([queued.promise, run.then(({ data }) => assert.fail(JSON.stringify(data)))]);
+    const progress = await pwtest(root, 'report', 'latest');
+    assert.equal(progress.code, 0);
+    assert.equal(progress.data.status, 'running');
+    assert.equal(progress.data.results[0].id, 'fast');
+    assert.equal(progress.data.summary.failed, 1);
+    assert.equal(progress.data.summary.passed + progress.data.summary.failed, progress.data.results.length);
+  } finally {
+    slowResponse?.writeHead(200).end('{}');
+  }
+  const completed = await run;
+  assert.equal(peak, 2);
+  assert.equal(completed.code, 1);
+  assert.deepEqual(completed.data.results.map(({ id }) => id), ids);
+  assert.deepEqual(completed.data.summary, { passed: 2, failed: 1 });
+  assert.deepEqual((await pwtest(root, 'report', completed.data.runId)).data, completed.data);
+
+  const rerun = await pwtest(root, 'run', '--failed-from', completed.data.runId, '--jobs', '3');
+  assert.equal(rerun.code, 1);
+  assert.deepEqual(rerun.data.selected, ['fast']);
+
+  const invalid = await pwtest(root, 'run', '--jobs', '0');
+  assert.equal(invalid.code, 2);
+  assert.match(invalid.data.error, /positive integer/);
+  assert.equal((await pwtest(root, 'history')).data.length, 2);
+});
