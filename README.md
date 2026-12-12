@@ -116,6 +116,14 @@ OpenAPI 3.0 and 3.1 JSON or YAML files can seed a draft. For a new project, the 
 
 Import uses concrete 2xx responses and documented scalar parameter values or JSON request body examples. It includes response schemas and local component references. Operations that need missing inputs, unsupported inputs, or an external reference are listed with a reason when skipped. Review the draft for authentication, test data, and write operations before you run it. Add credentials through environment-backed headers and edit or combine requests as needed.
 
+## GitHub Actions
+
+The [pwtest workflow](.github/workflows/pwtest.yml) runs the counter browser and API smoke suite and the repository tests on same-repository pull requests. It also runs daily at 02:23 UTC on the default branch. To run it on demand, open **Actions**, select **pwtest**, and choose **Run workflow**.
+
+The check summary shows the smoke result. Download **pwtest-report** from the run to open the HTML and JSON reports and inspect any failure screenshots or traces. A failing test makes the check fail.
+
+To adapt it for another project, point the app startup and suite commands at your app. This repository uses the Actions secret `PWTERM_READ_KEY` to check out its pinned private pwterm dependency with a read-only deploy key.
+
 ## Project format
 
 A version-1 `pwtest.json` maps named environments to HTTP(S) origins. It contains tests with unique IDs and optional named suites. A test has either a project-relative `flow` or a nonempty `requests` array. A request has a same-origin `path`, an optional `method`, `headers` and JSON `body`, and an `expect` object with an HTTP `status` and optional `json` field assertions. For nested fields or array elements, use dotted paths such as `items.0.name`. Headers can take secrets from environment variables with `{{env.TEST_TOKEN}}`.
