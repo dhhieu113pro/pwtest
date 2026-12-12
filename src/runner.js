@@ -4,6 +4,7 @@ const { execFile } = require('node:child_process');
 const { isDeepStrictEqual } = require('node:util');
 const { readdir } = require('node:fs/promises');
 const path = require('node:path');
+const { compileSchema } = require('./schema');
 
 function runPwterm(args, dir) {
   const command = process.env.PWTEST_PWTERM || 'pwterm';
@@ -56,13 +57,49 @@ async function browserTest(test, baseUrl, root, dir, traceOnFailure) {
   };
 }
 
-function requestHeaders(values) {
+const variablePattern = /\{\{vars\.([A-Za-z0-9][A-Za-z0-9_-]{0,63})\}\}/g;
+
+function getVariable(variables, name) {
+  if (!variables.has(name)) throw new Error(`Missing response variable "${name}"`);
+  return variables.get(name);
+}
+
+function variableText(value, name) {
+  if (value === null || typeof value === 'object') {
+    throw new Error(`Response variable "${name}" must be a string, number, or boolean in text`);
+  }
+  return String(value);
+}
+
+function substitute(text, variables, encode = (value) => value) {
+  return text.replace(variablePattern, (_, name) => encode(variableText(getVariable(variables, name), name)));
+}
+
+function substituteBody(body, variables) {
+  if (typeof body === 'string') {
+    const match = body.match(/^\{\{vars\.([A-Za-z0-9][A-Za-z0-9_-]{0,63})\}\}$/);
+    return match?.[0] === body ? getVariable(variables, match[1]) : substitute(body, variables);
+  }
+  if (Array.isArray(body)) return body.map((value) => substituteBody(value, variables));
+  if (body !== null && typeof body === 'object') {
+    return Object.fromEntries(Object.entries(body).map(([key, value]) => [key, substituteBody(value, variables)]));
+  }
+  return body;
+}
+
+function requestHeaders(values, variables) {
   const headers = new Headers();
   for (const [name, text] of Object.entries(values || {})) {
-    headers.set(name, text.replace(/\{\{env\.([A-Z_][A-Z0-9_]*)\}\}/gi, (_, key) => {
-      if (!Object.hasOwn(process.env, key)) throw new Error('Missing environment variable ' + key);
-      return process.env[key];
-    }));
+    const value = text.replace(/\{\{(env\.([A-Z_][A-Z0-9_]*)|vars\.([A-Za-z0-9][A-Za-z0-9_-]{0,63}))\}\}/gi, (_, _token, env, variable) => {
+      if (variable) return variableText(getVariable(variables, variable), variable);
+      if (!Object.hasOwn(process.env, env)) throw new Error('Missing environment variable ' + env);
+      return process.env[env];
+    });
+    try {
+      headers.set(name, value);
+    } catch {
+      throw new Error(`Invalid HTTP header "${name}"`);
+    }
   }
   return headers;
 }
@@ -88,17 +125,18 @@ function jsonField(value, field) {
 
 async function apiTest(test, baseUrl) {
   const steps = [];
+  const variables = new Map();
   for (const request of test.requests) {
     const method = request.method || 'GET';
     const step = { method, path: request.path, status: 'failed' };
     steps.push(step);
     try {
-      const headers = requestHeaders(request.headers);
+      const headers = requestHeaders(request.headers, variables);
       if (request.body !== undefined && !headers.has('content-type')) headers.set('content-type', 'application/json');
-      const address = new URL(request.path, baseUrl);
+      const address = new URL(substitute(request.path, variables, encodeURIComponent), baseUrl);
       if (address.origin !== baseUrl) throw new Error('API request left the selected environment');
       const response = await fetch(address, {
-        method, headers, body: JSON.stringify(request.body),
+        method, headers, body: JSON.stringify(substituteBody(request.body, variables)),
         redirect: 'manual', signal: AbortSignal.timeout(10_000),
       });
       try {
@@ -106,15 +144,32 @@ async function apiTest(test, baseUrl) {
         if (response.status !== request.expect.status) {
           throw new Error(`Expected HTTP ${request.expect.status}, received ${response.status}`);
         }
-        if (request.expect.json) {
+        const fields = Object.entries(request.expect.json || {});
+        const saved = Object.entries(request.save || {});
+        const schema = request.expect.schema;
+        if (request.expect.json || saved.length || schema !== undefined) {
           const actual = await boundedJson(response);
-          for (const [field, expected] of Object.entries(request.expect.json)) {
+          for (const [field, expected] of fields) {
             const value = jsonField(actual, field);
             if (!isDeepStrictEqual(value, expected)) {
               step.assertion = { field, expected, actual: value, missing: value === undefined };
               throw new Error(`JSON assertion failed for "${field}"`);
             }
           }
+          if (schema !== undefined) {
+            const validate = compileSchema(schema);
+            if (!validate(actual)) {
+              step.schemaErrors = validate.errors.map(({ instancePath, keyword, message }) =>
+                ({ path: instancePath, keyword, message }));
+              throw new Error('Response JSON schema validation failed');
+            }
+          }
+          for (const [name, field] of saved) {
+            const value = field === '' ? actual : jsonField(actual, field);
+            if (value === undefined) throw new Error(`Could not save "${name}": JSON field "${field}" is missing`);
+            variables.set(name, value);
+          }
+          if (saved.length) step.saved = saved.map(([name]) => name);
         }
       } finally {
         if (response.body && !response.body.locked) await response.body.cancel().catch(() => {});

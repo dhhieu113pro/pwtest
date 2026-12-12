@@ -8,12 +8,14 @@ const { randomUUID } = require('node:crypto');
 const { PROJECT, check, loadProject, readJson, writeJson } = require('../src/project');
 const { generate } = require('../src/generate');
 const { diagnose } = require('../src/diagnose');
+const { importOpenApi } = require('../src/openapi');
 const { browserTest, apiTest } = require('../src/runner');
 const { reportRoot, history, getReport, saveReport } = require('../src/report');
 
 const help = `pwtest · local browser and API testing
 
   pwtest generate "<requirement>"    Ask Codex to draft new cases
+  pwtest import-openapi <spec>       Draft API tests from a local OpenAPI file
   pwtest plan <draft.json>           Preview added, changed and removed cases
   pwtest apply <draft.json>          Save the reviewed plan as pwtest.json
   pwtest list                        Show environments, suites and cases
@@ -26,7 +28,7 @@ const help = `pwtest · local browser and API testing
 
 Options:
   --env <name>         Select the test environment
-  --base-url <origin>  Set the local origin when generating a new project
+  --base-url <origin>  Set the origin for a new project draft
   --project <file>     Project file (default: pwtest.json)
   --no-trace           Run browser tests without recording Playwright traces
   --json               Write JSON to stdout
@@ -118,7 +120,7 @@ async function main() {
   const { values: opts, positionals: [command, ...args] } = parseArgs({ options, allowPositionals: true });
   if (opts.version) return console.log(require('../package.json').version);
   if (!command || opts.help || command === 'help') return console.log(help.trim());
-  check(['generate', 'plan', 'apply', 'list', 'run', 'diagnose', 'history', 'report'].includes(command), 'Unknown command ' + command);
+  check(['generate', 'import-openapi', 'plan', 'apply', 'list', 'run', 'diagnose', 'history', 'report'].includes(command), 'Unknown command ' + command);
 
   const file = path.resolve(opts.project);
   const root = path.dirname(file);
@@ -128,6 +130,14 @@ async function main() {
     check(args.length === 1 && args[0].trim(), 'Usage: pwtest generate "<requirement>"');
     const result = await generate(file, root, opts, args[0]);
     return print(result, `Draft: ${result.draft}\nAdded: ${result.added.join(', ')}`);
+  }
+
+  if (command === 'import-openapi') {
+    check(args.length === 1, 'Usage: pwtest import-openapi <spec>');
+    const result = await importOpenApi(file, root, path.resolve(args[0]), opts);
+    const skipped = result.skipped.map(({ method, path, reason }) => `Skipped ${method ? method + ' ' : ''}${path} · ${reason}`);
+    return print(result, [`Draft: ${result.draft}`, `Environment: ${result.environment}`,
+      `Added: ${result.added.join(', ')}`, ...skipped].join('\n'));
   }
 
   if (command === 'plan' || command === 'apply') {

@@ -3,7 +3,18 @@
   "version": "0.1.0",
   "description": "Local browser and API test suites for pwterm and Codex",
   "private": true,
-  "bin": { "pwtest": "bin/pwtest.js" },
-  "engines": { "node": ">=22" },
-  "scripts": { "test": "node --test" }
+  "bin": {
+    "pwtest": "bin/pwtest.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
+    "yaml": "^2.9.1"
+  }
 }
