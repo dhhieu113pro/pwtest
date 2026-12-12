@@ -58,7 +58,21 @@ pwtest history
 pwtest report latest --json
 ```
 
-Use the JSON report and screenshot paths when asking Codex to diagnose a failure. A failed run exits with code 1, and invalid commands or project files exit with code 2. CI can run the same suite after it starts the application.
+## Diagnose a failed run
+
+Use your signed-in Codex CLI to investigate saved failures.
+
+```sh
+pwtest diagnose
+pwtest diagnose latest counter
+pwtest diagnose <run-id> --json
+```
+
+The default run is `latest`. Add a case ID to focus on one failure. Codex uses the saved report and available browser evidence, including failure screenshots and Playwright trace paths, along with the current app and test source. This can share project and failure data with your Codex account.
+
+Each finding gives the cause, evidence, and a proposed diff where there is a supported repair. Review the proposed changes, apply the repair you agree with, then run the printed command to retest in the original environment.
+
+A failed test run exits with code 1, and invalid commands or project files exit with code 2. CI can run the same suite after it starts the application.
 
 ## Project format
 

@@ -7,6 +7,7 @@ const fs = require('node:fs/promises');
 const { randomUUID } = require('node:crypto');
 const { PROJECT, check, loadProject, readJson, writeJson } = require('../src/project');
 const { generate } = require('../src/generate');
+const { diagnose } = require('../src/diagnose');
 const { browserTest, apiTest } = require('../src/runner');
 const { reportRoot, history, getReport, saveReport } = require('../src/report');
 
@@ -19,6 +20,7 @@ const help = `pwtest · local browser and API testing
   pwtest run [case-id ...]           Run the selected cases, or all cases
   pwtest run --suite <name>          Run a saved suite
   pwtest run --failed-from <run-id>  Rerun failed cases from a saved run
+  pwtest diagnose [run-id] [case-id]  Propose fixes for saved failures
   pwtest history                     List saved runs
   pwtest report [run-id]             Show a saved result (default: latest)
 
@@ -116,7 +118,7 @@ async function main() {
   const { values: opts, positionals: [command, ...args] } = parseArgs({ options, allowPositionals: true });
   if (opts.version) return console.log(require('../package.json').version);
   if (!command || opts.help || command === 'help') return console.log(help.trim());
-  check(['generate', 'plan', 'apply', 'list', 'run', 'history', 'report'].includes(command), 'Unknown command ' + command);
+  check(['generate', 'plan', 'apply', 'list', 'run', 'diagnose', 'history', 'report'].includes(command), 'Unknown command ' + command);
 
   const file = path.resolve(opts.project);
   const root = path.dirname(file);
@@ -139,6 +141,19 @@ async function main() {
         'Suites: ' + (Object.keys(proposed.suites).join(', ') || 'none') + (changes.suitesChanged ? ' (changed)' : ''),
         ...testList(proposed).map((test) => `${test.id} (${test.kind})${test.title ? ' · ' + test.title : ''}`),
       ].join('\n'));
+  }
+
+  if (command === 'diagnose') {
+    check(args.length <= 2, 'Usage: pwtest diagnose [run-id] [case-id]');
+    const [runId = 'latest', caseId] = args;
+    const result = await diagnose(file, root, runId, caseId);
+    const rerunArgs = caseId ? ['run', caseId, '--env', result.environment] : ['run', '--failed-from', result.runId];
+    if (opts.project !== PROJECT) rerunArgs.push('--project', file);
+    const rerun = ['pwtest', ...rerunArgs].map((arg) => /^[a-zA-Z0-9_./-]+$/.test(arg)
+      ? arg : "'" + arg.replaceAll("'", "'\"'\"'") + "'").join(' ');
+    const findings = result.findings.map(({ caseId, category, evidence, explanation, patch }) =>
+      [`${caseId} (${category})`, evidence, explanation, patch || 'No patch proposed.'].join('\n'));
+    return print({ ...result, rerunArgs }, [...findings, 'Rerun after review', rerun].join('\n\n'));
   }
 
   if (command === 'history' || command === 'report') {

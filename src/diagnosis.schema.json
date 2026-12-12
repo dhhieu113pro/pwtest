@@ -1,0 +1,22 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "caseId": { "type": "string" },
+          "category": { "type": "string", "enum": ["app", "test", "environment", "inconclusive"] },
+          "evidence": { "type": "string" },
+          "explanation": { "type": "string" },
+          "patch": { "type": ["string", "null"] }
+        },
+        "required": ["caseId", "category", "evidence", "explanation", "patch"]
+      }
+    }
+  },
+  "required": ["findings"]
+}
