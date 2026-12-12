@@ -28,14 +28,31 @@ to a screenshot and a Playwright trace ZIP. Open the ZIP in Playwright Trace
 Viewer, or use `--no-trace` to keep only the screenshot. Older pwterm builds still
 produce text results and failure screenshots.
 
-## Use Codex to write a plan
+## Generate a draft with Codex
 
-Give Codex the behavior to verify and point it at [the example project](examples/counter/pwtest.json). Ask it to save browser scenarios as pwterm YAML flows and API scenarios as requests in a separate `draft.json`. Browser flows use `baseUrl: '{{baseUrl}}'` to pick up the selected environment. Review the draft and the referenced flows before applying it.
+Install and sign in to the Codex CLI to generate cases. Run from the application directory so Codex can inspect the source. For an existing project, specify `--env` to choose a configured environment. Generation keeps the existing cases and suite memberships in the draft.
 
 ```sh
-pwtest plan draft.json
-pwtest apply draft.json
-pwtest run --suite smoke --env local --json
+pwtest generate "Verify that Reset returns the counter to zero after one click"
+```
+
+For an app without a `pwtest.json`, supply its origin.
+
+```sh
+pwtest generate "Verify that the home page shows the counter" --base-url http://127.0.0.1:4174
+```
+
+Generation prints the path to a new `pwtest-draft-*/draft.json` and the proposed case IDs. Review and edit the draft and its browser flows, then substitute the printed path and an ID below. Keep the referenced flow files with the project after applying the draft.
+
+```sh
+pwtest plan pwtest-draft-XXXXXX/draft.json
+pwtest apply pwtest-draft-XXXXXX/draft.json
+pwtest run reset-after-increment
+```
+
+Codex generation uses your Codex account and can inspect relevant application files. Browser and API test execution runs locally. You can also author draft JSON and pwterm YAML flows by hand and use the same `plan` and `apply` commands.
+
+```sh
 pwtest run --failed-from latest
 pwtest history
 pwtest report latest --json

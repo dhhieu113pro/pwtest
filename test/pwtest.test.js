@@ -13,9 +13,9 @@ const cli = path.join(__dirname, '..', 'bin', 'pwtest.js');
 const fixture = path.join(__dirname, '..', 'examples', 'counter');
 const expectStructured = process.env.PWTEST_EXPECT_STRUCTURED === '1';
 
-function call(cwd, args) {
+function call(cwd, args, env = process.env) {
   return new Promise((resolve, reject) => {
-    execFile(process.execPath, [cli, ...args, '--json'], { cwd, timeout: 30_000 }, (error, stdout, stderr) => {
+    execFile(process.execPath, [cli, ...args, '--json'], { cwd, env, timeout: 30_000 }, (error, stdout, stderr) => {
       if (!stdout) return reject(error || new Error(stderr));
       resolve({ code: error ? error.code : 0, data: JSON.parse(stdout) });
     });
@@ -105,4 +105,54 @@ test('plan, apply, run and rerun local browser and API tests', async () => {
     await new Promise((resolve) => server.close(resolve));
     await fs.rm(root, { recursive: true, force: true });
   }
+});
+
+test('generate creates an editable draft and leaves the active project intact', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'pwtest-generate-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const codex = path.join(root, 'codex');
+  await fs.writeFile(codex, `#!${process.execPath}
+const fs = require('node:fs');
+const prompt = fs.readFileSync(0, 'utf8');
+if (!process.argv.includes('read-only') || !prompt.includes('Check reset and readiness')
+    || !prompt.includes('http://127.0.0.1:4174')) process.exit(5);
+process.stdout.write(process.env.DRAFT_RESPONSE);
+`, { mode: 0o700 });
+  const proposal = { tests: [
+    { id: 'reset', title: 'Reset the counter', flow: { steps: [{ goto: '/' }, { click: '#reset' }] } },
+    { id: 'ready', title: 'API readiness', requests: [{ path: '/api/status', expect: { status: 200 } }] },
+  ] };
+  const env = { ...process.env, PATH: root + path.delimiter + process.env.PATH, DRAFT_RESPONSE: JSON.stringify(proposal) };
+  const requirement = ['generate', 'Check reset and readiness'];
+  const bootstrap = [...requirement, '--base-url', 'http://127.0.0.1:4174'];
+  const generated = await call(root, bootstrap, env);
+  assert.equal(generated.code, 0, generated.data.error);
+  const file = path.join(root, 'pwtest.json');
+  await assert.rejects(fs.stat(file), { code: 'ENOENT' });
+  const { draft } = generated.data;
+  assert.deepEqual((await call(root, ['plan', draft])).data.changes.added, ['reset', 'ready']);
+  const config = JSON.parse(await fs.readFile(draft, 'utf8'));
+  const flow = JSON.parse(await fs.readFile(path.join(root, config.tests[0].flow), 'utf8'));
+  assert.equal(flow.baseUrl, '{{baseUrl}}');
+  assert.deepEqual(flow.steps, proposal.tests[0].flow.steps);
+
+  config.tests[0].title = 'Reset after adding';
+  config.suites.smoke = ['reset'];
+  await fs.writeFile(draft, JSON.stringify(config));
+  assert.equal((await call(root, ['apply', draft])).code, 0);
+  const active = await fs.readFile(file, 'utf8');
+  const added = await call(root, requirement, {
+    ...env, DRAFT_RESPONSE: JSON.stringify({ tests: [{ ...proposal.tests[1], id: 'another-check' }] }),
+  });
+  assert.equal(added.code, 0, added.data.error);
+  const next = JSON.parse(await fs.readFile(added.data.draft, 'utf8'));
+  assert.deepEqual(next.suites, { smoke: ['reset'] });
+  assert.deepEqual(next.tests.map(({ id }) => id), ['reset', 'ready', 'another-check']);
+  const beforeInvalid = (await fs.readdir(root)).sort();
+  for (const response of [env.DRAFT_RESPONSE, '{}', 'invalid JSON',
+    JSON.stringify({ tests: [{ ...proposal.tests[1], id: '../escape' }] })]) {
+    assert.equal((await call(root, requirement, { ...env, DRAFT_RESPONSE: response })).code, 2);
+  }
+  assert.deepEqual((await fs.readdir(root)).sort(), beforeInvalid);
+  assert.equal(await fs.readFile(file, 'utf8'), active);
 });
