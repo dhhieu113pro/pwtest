@@ -3,6 +3,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
+const { compileSchema } = require('./schema');
 
 const PROJECT = 'pwtest.json';
 const ID = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
@@ -51,6 +52,18 @@ function validateRequest(request, id) {
     && request.expect.status >= 100 && request.expect.status <= 599,
   `Test "${id}" needs an expected HTTP status`);
   if (request.expect.json !== undefined) check(isRecord(request.expect.json), `Expected JSON fields must be an object in "${id}"`);
+  if (request.expect.schema !== undefined) {
+    try {
+      compileSchema(request.expect.schema);
+    } catch (error) {
+      throw new Error(`Invalid response schema in "${id}": ${error.message}`);
+    }
+  }
+  if (request.save !== undefined) {
+    check(isRecord(request.save) && Object.entries(request.save).every(([name, field]) =>
+      ID.test(name) && typeof field === 'string' && (field === '' || field.split('.').every(Boolean))),
+    `Saved response fields in "${id}" must map variable names to dotted JSON fields`);
+  }
   if (request.headers !== undefined) {
     check(isRecord(request.headers) && Object.values(request.headers).every((value) => typeof value === 'string'),
       `Headers must be strings in "${id}"`);
@@ -95,4 +108,4 @@ async function loadProject(file, root) {
   return config;
 }
 
-module.exports = { PROJECT, ID, check, origin, readJson, writeJson, loadProject };
+module.exports = { PROJECT, ID, isRecord, check, origin, readJson, writeJson, validateRequest, loadProject };

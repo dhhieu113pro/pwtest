@@ -21,6 +21,8 @@ For browser cases use a "flow" object with pwterm steps, for example {"steps":[{
 Use relative URLs and concrete assertions. Pwtest supplies the flow's baseUrl.
 For API cases use "requests", for example [{"path":"/api/status","expect":{"status":200,"json":{"ready":true}}}].
 A request can also have method, headers and JSON body. Use same-origin paths and existing behavior.
+API requests can check JSON Schema 2020-12 in expect.schema, and save response fields with a map such as {"itemId":"item.id"}.
+Later requests in the same case can use {{vars.itemId}} in paths, headers, or JSON body values.
 Use either flow or requests for each case. Never include credentials in the response.
 `;
   const proposal = await askCodex(root, 'draft generation', prompt);

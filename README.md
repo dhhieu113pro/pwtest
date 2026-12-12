@@ -74,6 +74,48 @@ Each finding gives the cause, evidence, and a proposed diff where there is a sup
 
 A failed test run exits with code 1, and invalid commands or project files exit with code 2. CI can run the same suite after it starts the application.
 
+## Chain API requests
+
+Use `save` to name fields from a successful JSON response. Later requests in the same case can reference them with `{{vars.name}}`. Paths URL-encode each value. Headers and interpolated strings accept scalar values. An entire JSON body value such as `"{{vars.item}}"` preserves the saved JSON type. An empty field path saves the whole response. Reports list saved names without recording their values.
+
+```json
+{
+  "id": "create-and-read",
+  "requests": [
+    {
+      "method": "POST",
+      "path": "/api/items",
+      "body": { "name": "demo" },
+      "expect": { "status": 201 },
+      "save": { "id": "item.id" }
+    },
+    {
+      "path": "/api/items/{{vars.id}}",
+      "expect": {
+        "status": 200,
+        "schema": {
+          "type": "object",
+          "required": ["id", "name"],
+          "properties": { "id": { "type": "string" }, "name": { "const": "demo" } }
+        }
+      }
+    }
+  ]
+}
+```
+
+Use `expect.schema` for a JSON Schema 2020-12 assertion. It can sit alongside `expect.json`. Schema failures report the response location, keyword, and explanation.
+
+## Import OpenAPI cases
+
+```sh
+pwtest import-openapi ./openapi.yaml --base-url http://127.0.0.1:4174
+```
+
+OpenAPI 3.0 and 3.1 JSON or YAML files can seed a draft. For a new project, the first absolute server URL supplies the origin when `--base-url` is omitted. Its path prefix stays in the imported requests. With an existing project, use `--env` to select an environment and preview the added cases before applying the draft.
+
+Import uses concrete 2xx responses and documented scalar parameter values or JSON request body examples. It includes response schemas and local component references. Operations that need missing inputs, unsupported inputs, or an external reference are listed with a reason when skipped. Review the draft for authentication, test data, and write operations before you run it. Add credentials through environment-backed headers and edit or combine requests as needed.
+
 ## Project format
 
 A version-1 `pwtest.json` maps named environments to HTTP(S) origins. It contains tests with unique IDs and optional named suites. A test has either a project-relative `flow` or a nonempty `requests` array. A request has a same-origin `path`, an optional `method`, `headers` and JSON `body`, and an `expect` object with an HTTP `status` and optional `json` field assertions. For nested fields or array elements, use dotted paths such as `items.0.name`. Headers can take secrets from environment variables with `{{env.TEST_TOKEN}}`.
