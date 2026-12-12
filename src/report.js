@@ -12,13 +12,19 @@ function escapeHtml(value) {
 
 function render(report) {
   const rows = report.results.map((result) => {
-    const details = [result.error, result.output, result.steps && JSON.stringify(result.steps, null, 2)]
-      .filter(Boolean).join('\n\n');
+    const browser = result.kind === 'browser';
+    const details = [result.error, result.traceError && 'Trace: ' + result.traceError, result.output,
+      !browser && result.steps && JSON.stringify(result.steps, null, 2)].filter(Boolean).join('\n\n');
+    const steps = browser && result.steps?.length ? `<ol>${result.steps.map((step) =>
+      `<li><code>${escapeHtml(step.action)}</code> · ${escapeHtml(step.status)} · ${escapeHtml(step.durationMs)} ms</li>`
+    ).join('')}</ol>` : '';
     const links = (result.artifacts || []).map((file) =>
-      `<a href="${file.split(path.sep).map(encodeURIComponent).join('/')}">Failure screenshot</a>`).join(' ');
+      `<a href="${file.split(path.sep).map(encodeURIComponent).join('/')}">${file.endsWith('.zip') ? 'Playwright trace' : 'Failure screenshot'}</a>`
+    ).join(' ');
     return `<article><h2>${escapeHtml(result.id)} <span class="${result.status}">${result.status}</span></h2>
-      <p>${result.kind === 'browser' ? 'Browser' : 'API'} · ${result.durationMs} ms ${links}</p>
-      ${details ? `<details${result.status === 'failed' ? ' open' : ''}><summary>Details</summary><pre>${escapeHtml(details)}</pre></details>` : ''}
+      <p>${browser ? 'Browser' : 'API'} · ${result.durationMs} ms ${links}</p>
+      ${steps || details ? `<details${result.status === 'failed' ? ' open' : ''}><summary>Details</summary>
+      ${steps}${details ? `<pre>${escapeHtml(details)}</pre>` : ''}</details>` : ''}
       </article>`;
   }).join('\n');
   return `<!doctype html>

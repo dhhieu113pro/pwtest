@@ -23,6 +23,7 @@ const help = `pwtest · local browser and API testing
 Options:
   --env <name>         Select the test environment
   --project <file>     Project file (default: pwtest.json)
+  --no-trace           Run browser tests without recording Playwright traces
   --json               Write JSON to stdout
   --version            Show the installed version
 `;
@@ -33,6 +34,7 @@ const options = {
   suite: { type: 'string' },
   'failed-from': { type: 'string' },
   json: { type: 'boolean' },
+  'no-trace': { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
   version: { type: 'boolean' },
 };
@@ -94,7 +96,7 @@ async function execute(config, root, opts, ids) {
     const start = Date.now();
     const caseDir = path.join(dir, id);
     if (test.flow) await fs.mkdir(caseDir, { mode: 0o700 });
-    const result = test.flow ? await browserTest(test, baseUrl, root, caseDir) : await apiTest(test, baseUrl);
+    const result = test.flow ? await browserTest(test, baseUrl, root, caseDir, !opts['no-trace']) : await apiTest(test, baseUrl);
     report.results.push({ id, kind, durationMs: Date.now() - start, ...result });
     report.summary[result.status]++;
     if (!opts.json) console.log(`${result.status.toUpperCase()} ${id}${result.error ? '\n' + result.error : ''}`);
