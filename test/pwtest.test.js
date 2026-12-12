@@ -156,3 +156,47 @@ process.stdout.write(process.env.DRAFT_RESPONSE);
   assert.deepEqual((await fs.readdir(root)).sort(), beforeInvalid);
   assert.equal(await fs.readFile(file, 'utf8'), active);
 });
+
+test('diagnose sends the selected failure and screenshot and returns a reviewable repair', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'pwtest-diagnose-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const runId = '20261212-example';
+  const runDir = path.join(root, '.pwtest', 'runs', runId);
+  const screenshot = path.join('counter', 'failure.png');
+  const trace = path.join('counter', 'failure.zip');
+  await fs.mkdir(path.join(runDir, 'counter'), { recursive: true });
+  await fs.writeFile(path.join(runDir, screenshot), 'screenshot');
+  await fs.writeFile(path.join(runDir, trace), 'trace');
+  await fs.writeFile(path.join(runDir, 'report.json'), JSON.stringify({
+    runId, environment: 'staging', status: 'failed', results: [
+      { id: 'counter', kind: 'browser', status: 'failed', error: 'missing selector',
+        steps: [{ number: 2, status: 'failed', action: 'click' }], artifacts: [screenshot, trace] },
+      { id: 'api', kind: 'api', status: 'failed', error: 'unrelated failure' },
+      { id: 'healthy', kind: 'api', status: 'passed' },
+    ],
+  }));
+  const codex = path.join(root, 'codex');
+  await fs.writeFile(codex, `#!${process.execPath}
+const { readFileSync } = require('node:fs');
+const prompt = readFileSync(0, 'utf8');
+const image = process.argv.indexOf('--image');
+if (!process.argv.includes('read-only') || !process.argv.includes('--output-schema')
+    || image < 0 || !process.argv[image + 1].endsWith('failure.png')
+    || !prompt.includes('missing selector') || !prompt.includes('failure.zip')
+    || prompt.includes('unrelated failure')) process.exit(5);
+process.stdout.write(process.env.DIAGNOSIS_RESPONSE);
+`, { mode: 0o700 });
+  const finding = { caseId: 'counter', category: 'test', evidence: 'The button ID changed.',
+    explanation: 'The Add button still works with its current ID.', patch: '--- a/flow.json\n+++ b/flow.json' };
+  const env = { ...process.env, PATH: root + path.delimiter + process.env.PATH,
+    DIAGNOSIS_RESPONSE: JSON.stringify({ findings: [finding] }) };
+  const diagnosis = await call(root, ['diagnose', 'latest', 'counter'], env);
+  assert.equal(diagnosis.code, 0, diagnosis.data.error);
+  assert.deepEqual(diagnosis.data.findings, [finding]);
+  assert.deepEqual(diagnosis.data.rerunArgs, ['run', 'counter', '--env', 'staging']);
+  assert.equal((await call(root, ['diagnose', runId, 'healthy'], env)).code, 2);
+  assert.equal((await call(root, ['diagnose', runId, 'counter'], {
+    ...env, DIAGNOSIS_RESPONSE: JSON.stringify({ findings: [{ ...finding, caseId: 'api' }] }),
+  })).code, 2);
+  assert.deepEqual((await fs.readdir(root)).sort(), ['.pwtest', 'codex']);
+});

@@ -1,12 +1,10 @@
 'use strict';
 
-const { execFile } = require('node:child_process');
-const { promisify } = require('node:util');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { ID, check, origin, loadProject, writeJson } = require('./project');
 
-const run = promisify(execFile);
+const { askCodex } = require('./codex');
 
 async function propose(root, config, environment, requirement) {
   const prompt = `Draft browser or API regression cases for the local application in this directory.
@@ -25,26 +23,7 @@ For API cases use "requests", for example [{"path":"/api/status","expect":{"stat
 A request can also have method, headers and JSON body. Use same-origin paths and existing behavior.
 Use either flow or requests for each case. Never include credentials in the response.
 `;
-  const result = run('codex', ['-a', 'never', 'exec', '--sandbox', 'read-only',
-    '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--color', 'never', '-'],
-  { cwd: root, timeout: 180_000 });
-  result.child.stdin.on('error', () => {}); // The subprocess error supplies the failure.
-  result.child.stdin.end(prompt);
-  let stdout;
-  try {
-    ({ stdout } = await result);
-  } catch (error) {
-    if (error.code === 'ENOENT') throw new Error('Install Codex and put it on PATH to generate drafts');
-    if (error.killed) throw new Error('Codex draft generation timed out');
-    throw new Error('Codex draft generation failed. Check that `codex exec` works in this project.');
-  }
-  let proposal;
-  try {
-    const body = stdout.trim();
-    proposal = JSON.parse(body.match(/^```(?:json)?\s+([\s\S]+?)\s*```$/)?.[1] || body);
-  } catch {
-    throw new Error('Codex returned an invalid JSON draft');
-  }
+  const proposal = await askCodex(root, 'draft generation', prompt);
   check(Array.isArray(proposal?.tests) && proposal.tests.length, 'Codex returned no test cases');
   return proposal.tests;
 }
