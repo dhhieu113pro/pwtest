@@ -30,6 +30,7 @@ Options:
   --env <name>         Select the test environment
   --base-url <origin>  Set the origin for a new project draft
   --project <file>     Project file (default: pwtest.json)
+  --jobs <count>       Run up to this many cases at a time (default: 1)
   --no-trace           Run browser tests without recording Playwright traces
   --json               Write JSON to stdout
   --version            Show the installed version
@@ -40,6 +41,7 @@ const options = {
   env: { type: 'string' },
   'base-url': { type: 'string' },
   suite: { type: 'string' },
+  jobs: { type: 'string' },
   'failed-from': { type: 'string' },
   json: { type: 'boolean' },
   'no-trace': { type: 'boolean' },
@@ -73,6 +75,9 @@ async function preview(file, root, draft) {
 }
 
 async function execute(config, root, opts, ids) {
+  const jobs = Number(opts.jobs ?? 1);
+  check(/^\d+$/.test(opts.jobs ?? '1') && Number.isSafeInteger(jobs) && jobs > 0,
+    '--jobs must be a positive integer');
   const previous = opts['failed-from'] ? await getReport(root, opts['failed-from']) : null;
   const modes = [ids.length > 0, Boolean(opts.suite), Boolean(previous)].filter(Boolean).length;
   check(modes < 2, 'Choose case IDs, a suite, or a previous run');
@@ -97,19 +102,40 @@ async function execute(config, root, opts, ids) {
     results: [], summary: { passed: 0, failed: 0 },
   };
   await saveReport(dir, report);
-  for (const id of selected) {
-    const test = cases.get(id);
-    const kind = test.flow ? 'browser' : 'api';
-    const baseUrl = config.environments[environment].baseUrl;
-    const start = Date.now();
-    const caseDir = path.join(dir, id);
-    if (test.flow) await fs.mkdir(caseDir, { mode: 0o700 });
-    const result = test.flow ? await browserTest(test, baseUrl, root, caseDir, !opts['no-trace']) : await apiTest(test, baseUrl);
-    report.results.push({ id, kind, durationMs: Date.now() - start, ...result });
-    report.summary[result.status]++;
-    if (!opts.json) console.log(`${result.status.toUpperCase()} ${id}${result.error ? '\n' + result.error : ''}`);
-    await saveReport(dir, report);
+  const results = [];
+  const baseUrl = config.environments[environment].baseUrl;
+  let next = 0;
+  let stopped = false;
+  let pendingSave = Promise.resolve();
+
+  async function work() {
+    while (!stopped && next < selected.length) {
+      const index = next++;
+      const id = selected[index];
+      const test = cases.get(id);
+      const kind = test.flow ? 'browser' : 'api';
+      const start = Date.now();
+      const caseDir = path.join(dir, id);
+      if (test.flow) await fs.mkdir(caseDir, { mode: 0o700 });
+      const result = test.flow ? await browserTest(test, baseUrl, root, caseDir, !opts['no-trace']) : await apiTest(test, baseUrl);
+      results[index] = { id, kind, durationMs: Date.now() - start, ...result };
+      report.results = results.filter(Boolean);
+      report.summary[result.status]++;
+      if (!opts.json) console.log(`${result.status.toUpperCase()} ${id}${result.error ? '\n' + result.error : ''}`);
+
+      // Each write uses the counts and results from the same completion.
+      const snapshot = { ...report, summary: { ...report.summary } };
+      pendingSave = pendingSave.then(() => saveReport(dir, snapshot));
+      await pendingSave;
+    }
   }
+
+  const workers = Array.from({ length: Math.min(jobs, selected.length) }, () => work().catch((error) => {
+    stopped = true;
+    throw error;
+  }));
+  const failure = (await Promise.allSettled(workers)).find(({ status }) => status === 'rejected');
+  if (failure) throw failure.reason;
   report.status = report.summary.failed ? 'failed' : 'passed';
   report.finishedAt = new Date().toISOString();
   await saveReport(dir, report);

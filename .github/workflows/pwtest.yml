@@ -59,7 +59,7 @@ jobs:
             }
 
           status=0
-          node ../../bin/pwtest.js run --suite smoke || status=$?
+          node ../../bin/pwtest.js run --suite smoke --jobs 2 || status=$?
           {
             echo '## Counter smoke suite'
             if [[ "$status" -eq 0 ]]; then

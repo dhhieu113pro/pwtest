@@ -28,6 +28,14 @@ to a screenshot and a Playwright trace ZIP. Open the ZIP in Playwright Trace
 Viewer, or use `--no-trace` to keep only the screenshot. Older pwterm builds still
 produce text results and failure screenshots.
 
+Independent cases can run concurrently with `--jobs`.
+
+```sh
+pwtest run --suite smoke --jobs 2
+```
+
+The default is one case at a time. Keep that default for cases that share mutable app state or depend on each other. Requests within each API case still run in order. Reports retain the selected case order, and `--jobs` also works with `--failed-from`.
+
 ## Generate a draft with Codex
 
 Install and sign in to the Codex CLI to generate cases. Run from the application directory so Codex can inspect the source. For an existing project, specify `--env` to choose a configured environment. Generation keeps the existing cases and suite memberships in the draft.
