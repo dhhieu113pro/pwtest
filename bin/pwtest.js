@@ -6,11 +6,13 @@ const path = require('node:path');
 const fs = require('node:fs/promises');
 const { randomUUID } = require('node:crypto');
 const { PROJECT, check, loadProject, readJson, writeJson } = require('../src/project');
+const { generate } = require('../src/generate');
 const { browserTest, apiTest } = require('../src/runner');
 const { reportRoot, history, getReport, saveReport } = require('../src/report');
 
 const help = `pwtest · local browser and API testing
 
+  pwtest generate "<requirement>"    Ask Codex to draft new cases
   pwtest plan <draft.json>           Preview added, changed and removed cases
   pwtest apply <draft.json>          Save the reviewed plan as pwtest.json
   pwtest list                        Show environments, suites and cases
@@ -22,6 +24,7 @@ const help = `pwtest · local browser and API testing
 
 Options:
   --env <name>         Select the test environment
+  --base-url <origin>  Set the local origin when generating a new project
   --project <file>     Project file (default: pwtest.json)
   --no-trace           Run browser tests without recording Playwright traces
   --json               Write JSON to stdout
@@ -31,6 +34,7 @@ Options:
 const options = {
   project: { type: 'string', default: PROJECT },
   env: { type: 'string' },
+  'base-url': { type: 'string' },
   suite: { type: 'string' },
   'failed-from': { type: 'string' },
   json: { type: 'boolean' },
@@ -112,11 +116,17 @@ async function main() {
   const { values: opts, positionals: [command, ...args] } = parseArgs({ options, allowPositionals: true });
   if (opts.version) return console.log(require('../package.json').version);
   if (!command || opts.help || command === 'help') return console.log(help.trim());
-  check(['plan', 'apply', 'list', 'run', 'history', 'report'].includes(command), 'Unknown command ' + command);
+  check(['generate', 'plan', 'apply', 'list', 'run', 'history', 'report'].includes(command), 'Unknown command ' + command);
 
   const file = path.resolve(opts.project);
   const root = path.dirname(file);
   const print = (data, text) => console.log(opts.json ? JSON.stringify(data, null, 2) : text);
+
+  if (command === 'generate') {
+    check(args.length === 1 && args[0].trim(), 'Usage: pwtest generate "<requirement>"');
+    const result = await generate(file, root, opts, args[0]);
+    return print(result, `Draft: ${result.draft}\nAdded: ${result.added.join(', ')}`);
+  }
 
   if (command === 'plan' || command === 'apply') {
     check(args.length === 1, `Usage: pwtest ${command} <draft.json>`);

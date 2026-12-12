@@ -95,4 +95,4 @@ async function loadProject(file, root) {
   return config;
 }
 
-module.exports = { PROJECT, ID, check, readJson, writeJson, loadProject };
+module.exports = { PROJECT, ID, check, origin, readJson, writeJson, loadProject };
