@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Counter demo</title>
+  <style>
+    body { font: 1.1rem system-ui, sans-serif; margin: 2rem auto; padding: 0 1rem; max-width: 28rem; }
+    button { min-height: 44px; padding: 0.6rem 1rem; font: inherit; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Counter demo</h1>
+    <p role="status">Count: 0</p>
+    <button type="button" id="add">Add one</button>
+    <button type="button" id="reset">Reset</button>
+  </main>
+  <script>
+    let count = 0;
+    const status = document.querySelector('[role="status"]');
+    function update(value) {
+      count = value;
+      status.textContent = 'Count: ' + count;
+    }
+    document.getElementById('add').addEventListener('click', () => update(count + 1));
+    document.getElementById('reset').addEventListener('click', () => update(0));
+  </script>
+</body>
+</html>

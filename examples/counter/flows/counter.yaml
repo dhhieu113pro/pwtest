@@ -1,0 +1,11 @@
+baseUrl: '{{baseUrl}}'
+viewport: { width: 390, height: 740 }
+stealth: false
+steps:
+  - goto: /
+  - expectText: { selector: '[role="status"]', equals: 'Count: 0' }
+  - click: '#add'
+  - click: '#add'
+  - expectText: { selector: '[role="status"]', equals: 'Count: 2' }
+  - click: '#reset'
+  - expectText: { selector: '[role="status"]', equals: 'Count: 0' }

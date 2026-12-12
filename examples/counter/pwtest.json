@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "environments": { "local": { "baseUrl": "http://127.0.0.1:4174" } },
+  "suites": { "smoke": ["counter", "api-status"] },
+  "tests": [
+    { "id": "counter", "title": "Increment and reset the counter", "flow": "flows/counter.yaml" },
+    {
+      "id": "api-status",
+      "title": "The API is ready and reports unknown routes",
+      "requests": [
+        { "path": "/api/status", "expect": { "status": 200, "json": { "ready": true } } },
+        { "path": "/api/missing", "expect": { "status": 404, "json": { "error": "not found" } } }
+      ]
+    }
+  ]
+}

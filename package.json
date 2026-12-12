@@ -1,0 +1,9 @@
+{
+  "name": "pwtest-local",
+  "version": "0.1.0",
+  "description": "Local browser and API test suites for pwterm and Codex",
+  "private": true,
+  "bin": { "pwtest": "bin/pwtest.js" },
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --test" }
+}
